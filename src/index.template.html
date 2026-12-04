@@ -1,0 +1,202 @@
+<!doctype html>
+<html lang="en-GB">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#ffffff">
+<title>Gravitational harp</title>
+<meta name="description" content="Planets on Kepler orbits pluck strings stretched around a star. Write a score and the instrument designs its own orbits and strings to play it.">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Ccircle cx='32' cy='32' r='22' fill='none' stroke='black' stroke-width='3'/%3E%3Ccircle cx='32' cy='32' r='6' fill='%23d39a2c'/%3E%3Ccircle cx='32' cy='10' r='5' fill='%230072B2'/%3E%3Cpath d='M44 14 L56 4 M50 20 L62 12' stroke='black' stroke-width='3'/%3E%3C/svg%3E">
+<link rel="stylesheet" href="./katex/katex.min.css">
+<style id="tool-shell">/*SHELL*/</style>
+</head>
+<body class="tool-page">
+<nav class="tool-navigation" aria-label="Interactive tools"><a href="https://www.davidpeterwallisfreeborn.com/fun/">← Back to Interactive Tools</a></nav>
+<main id="app" class="harp-app">
+  <header class="masthead">
+    <h1>Gravitational harp</h1>
+    <p class="lede">Planets on Kepler orbits pluck strings stretched around a star. Choose a piece, write a score for the instrument to design itself, or place planets and strings by hand.</p>
+  </header>
+
+  <div class="instrument">
+    <section class="stage" aria-label="Instrument field and playback">
+      <div class="stage-bar">
+        <div class="segmented" role="tablist" aria-label="View">
+          <button type="button" role="tab" id="tab-harp" aria-selected="true" aria-controls="harp-pane">Harp</button>
+          <button type="button" role="tab" id="tab-score" aria-selected="false" aria-controls="score-pane" tabindex="-1">Score</button>
+        </div>
+        <div class="tools" id="harp-tools" role="toolbar" aria-label="Editing tools">
+          <div class="segmented" id="tool-group">
+            <button type="button" data-tool="select" aria-pressed="true" title="Select and move (V)">Select</button>
+            <button type="button" data-tool="planet" aria-pressed="false" title="Add a planet: click, or drag to launch it (P)">Planet</button>
+            <button type="button" data-tool="string" aria-pressed="false" title="Add a string: drag from one anchor to the other (S)">String</button>
+          </div>
+          <button type="button" id="fit" title="Fit the instrument to the view (F)">Fit</button>
+        </div>
+        <div class="tools" id="score-tools" role="toolbar" aria-label="Score tools" hidden>
+          <label class="compact">Grid
+            <select id="grid">
+              <option value="480">1/4</option>
+              <option value="240" selected>1/8</option>
+              <option value="120">1/16</option>
+              <option value="160">1/8 triplet</option>
+              <option value="80">1/16 triplet</option>
+            </select>
+          </label>
+          <div class="segmented" aria-label="Zoom">
+            <button type="button" id="zoom-out" title="Zoom out" aria-label="Zoom out">−</button>
+            <button type="button" id="zoom-in" title="Zoom in" aria-label="Zoom in">+</button>
+          </div>
+          <button type="button" id="build" class="primary">Build harp</button>
+        </div>
+        <div class="tools history">
+          <button type="button" id="undo" title="Undo (Ctrl+Z)" disabled>Undo</button>
+          <button type="button" id="redo" title="Redo (Ctrl+Shift+Z)" disabled>Redo</button>
+        </div>
+      </div>
+
+      <div class="field">
+        <div id="harp-pane" class="pane" role="tabpanel" aria-labelledby="tab-harp">
+          <canvas id="harp-canvas" tabindex="0" aria-describedby="harp-description"></canvas>
+          <div id="hover-tip" class="tip" hidden></div>
+          <p id="stale" class="field-note" hidden>The score has changed since this harp was built. <button type="button" id="rebuild" class="link">Build harp</button></p>
+        </div>
+        <div id="score-pane" class="pane" role="tabpanel" aria-labelledby="tab-score" hidden>
+          <div id="roll" class="roll" tabindex="0" role="region" aria-label="Score editor" aria-describedby="roll-help"><canvas id="roll-canvas"></canvas><div id="roll-spacer"></div></div>
+          <p id="roll-help" class="visually-hidden">Click an empty cell to add a note in the selected part, drag a note to move it, drag its right edge to lengthen it, and double-click or right-click it to delete it. Selected notes move with the arrow keys. Notes can also be entered as text with Import ABC.</p>
+        </div>
+      </div>
+
+      <div class="transport" role="group" aria-label="Playback">
+        <button type="button" id="play" class="primary" aria-keyshortcuts="Space">Play</button>
+        <button type="button" id="restart" title="Back to the start (R)">Restart</button>
+        <label class="slider" for="tempo"><span>Tempo</span><input type="range" id="tempo" min="-1" max="1" step="0.01" value="0"><output id="tempo-out" for="tempo">100%</output></label>
+        <label class="slider" for="volume"><span>Volume</span><input type="range" id="volume" min="0" max="1" step="0.01" value="0.8"><output id="volume-out" for="volume">80%</output></label>
+        <output id="position" class="position" aria-live="off">0:00.0</output>
+      </div>
+      <p id="harp-description" class="visually-hidden"></p>
+    </section>
+
+    <aside class="panel" aria-label="Controls">
+      <section class="group" aria-labelledby="piece-heading">
+        <h2 id="piece-heading">Piece</h2>
+        <label class="row"><span class="visually-hidden">Choose a piece</span><select id="library"></select></label>
+        <p id="piece-title" class="piece-name" hidden></p>
+        <p id="piece-note" class="note"></p>
+        <div class="file-actions">
+          <button type="button" id="new">New</button>
+          <button type="button" id="open">Open…</button>
+          <button type="button" id="save">Save</button>
+          <button type="button" id="share">Copy link</button>
+          <button type="button" id="export-wav">Export audio</button>
+          <button type="button" id="export-midi">Export MIDI</button>
+        </div>
+      </section>
+
+      <section class="group" id="inspector" aria-labelledby="inspector-heading">
+        <h2 id="inspector-heading">Instrument</h2>
+        <div id="inspector-body"></div>
+      </section>
+
+      <section class="group" id="score-panel" aria-labelledby="score-heading" hidden>
+        <h2 id="score-heading">Score</h2>
+        <div id="parts" class="parts"></div>
+        <div class="button-row"><button type="button" id="add-part">Add part</button><button type="button" id="import-abc">Import ABC…</button></div>
+        <div class="fields">
+          <label class="field-row"><span>Title</span><input type="text" id="score-title" maxlength="100"></label>
+          <label class="field-row"><span>Metre</span>
+            <select id="meter">
+              <option value="2/4">2/4</option><option value="3/4">3/4</option><option value="4/4">4/4</option><option value="5/4">5/4</option>
+              <option value="6/8">6/8</option><option value="9/8">9/8</option><option value="12/8">12/8</option><option value="2/2">2/2</option>
+            </select></label>
+          <label class="field-row"><span>Bars</span><input type="number" id="bars" min="1" max="64" step="1"></label>
+          <label class="field-row"><span>Tempo</span><span class="with-unit"><input type="number" id="bpm" min="20" max="300" step="1"><span class="unit" title="crotchets (quarter notes) per minute">bpm</span></span></label>
+          <label class="field-row"><span>Key</span><span class="pair"><select id="key-tonic"></select><select id="key-mode">
+            <option value="major">major</option><option value="minor">minor</option><option value="dorian">Dorian</option><option value="mixolydian">Mixolydian</option><option value="lydian">Lydian</option><option value="phrygian">Phrygian</option></select></span></label>
+        </div>
+        <p id="build-report" class="note" aria-live="polite"></p>
+      </section>
+
+      <details class="group" id="settings">
+        <summary>Physics and sound</summary>
+        <div class="fields">
+          <h3>Orbits</h3>
+          <label class="field-row"><span>Motion</span>
+            <select id="mode">
+              <option value="kepler">Fixed Kepler orbits</option>
+              <option value="drag">Spiralling: steady drag</option>
+              <option value="gw">Spiralling: gravitational radiation</option>
+              <option value="nbody">Mutual gravity (N-body)</option>
+            </select></label>
+          <div id="spiral-fields" hidden>
+            <label class="field-row"><span>Timescale</span><span class="slider-inline"><input type="range" id="timescale" min="1" max="3" step="0.01"><output id="timescale-out"></output></span></label>
+            <label class="field-row" id="direction-row"><span>Direction</span><select id="direction"><option value="-1">Inwards</option><option value="1">Outwards</option></select></label>
+          </div>
+          <div id="nbody-fields" hidden>
+            <label class="field-row"><span>Planet masses</span><span class="slider-inline"><input type="range" id="massratio" min="-7" max="-1.5" step="0.1"><output id="massratio-out"></output></span></label>
+            <p class="note" id="energy-out"></p>
+          </div>
+          <p class="note" id="mode-note">Fixed orbits repeat exactly, so loops never drift.</p>
+
+          <h3>Tuning</h3>
+          <label class="field-row"><span>Temperament</span>
+            <select id="temperament">
+              <option value="equal">Equal temperament</option>
+              <option value="just">Just intonation (5-limit)</option>
+              <option value="pythagorean">Pythagorean</option>
+              <option value="meantone">Quarter-comma meantone</option>
+              <option value="werckmeister">Werckmeister III</option>
+            </select></label>
+          <label class="field-row"><span>Tonic</span><select id="tuning-tonic"></select></label>
+          <label class="field-row"><span>A<sub>4</sub></span><span class="with-unit"><input type="number" id="a4" min="380" max="500" step="0.5"><span class="unit">Hz</span></span></label>
+
+          <h3>Sound</h3>
+          <label class="field-row"><span>Room</span><span class="slider-inline"><input type="range" id="reverb" min="0" max="1" step="0.01"><output id="reverb-out"></output></span></label>
+          <label class="field-row"><span>Sustain</span><span class="slider-inline"><input type="range" id="sustain" min="-1" max="1" step="0.01"><output id="sustain-out"></output></span></label>
+
+          <h3>Display</h3>
+          <label class="check"><input type="checkbox" id="opt-labels"> Note names</label>
+          <label class="check"><input type="checkbox" id="opt-trails" checked> Planet trails</label>
+          <label class="check"><input type="checkbox" id="opt-snap" checked> Snap orbital periods to the beat</label>
+        </div>
+      </details>
+
+      <details class="group" id="help">
+        <summary>Keyboard and editing</summary>
+        <dl class="keys">
+          <dt>Space</dt><dd>Play or pause</dd>
+          <dt>R</dt><dd>Back to the start</dd>
+          <dt>V, P, S</dt><dd>Select, add planet, add string</dd>
+          <dt>[ and ]</dt><dd>Select the previous or next object</dd>
+          <dt>Delete</dt><dd>Remove the selection</dd>
+          <dt>Ctrl+Z, Ctrl+Shift+Z</dt><dd>Undo, redo</dd>
+          <dt>F</dt><dd>Fit the instrument to the view</dd>
+          <dt>Arrows</dt><dd>Move selected notes (score); Shift moves by an octave</dd>
+        </dl>
+        <p class="note">Drag a planet to resize and turn its orbit. Drag the small square at its periapsis inwards to make the orbit eccentric; the period stays the same. Drag a string’s end to restring it; it stays in tune. Drag empty space to pan; scroll or pinch to zoom.</p>
+      </details>
+    </aside>
+  </div>
+
+  <details class="tool-methodology" id="methodology">
+    <summary>Model and methodology</summary>
+    <!--METHODOLOGY-->
+  </details>
+</main>
+
+<div id="status" class="status" role="status" aria-live="polite"></div>
+
+<dialog id="abc-dialog" aria-labelledby="abc-title">
+  <form method="dialog">
+    <h2 id="abc-title">Import ABC notation</h2>
+    <p class="note">Paste a tune in ABC notation. Repeats, first and second endings, chords, triplets and several voices (V:) are understood; ornaments and chord symbols are skipped.</p>
+    <label class="visually-hidden" for="abc-text">ABC text</label>
+    <textarea id="abc-text" rows="12" spellcheck="false"></textarea>
+    <p id="abc-error" class="error" role="alert"></p>
+    <div class="button-row"><button type="submit" value="cancel">Cancel</button><button type="submit" value="ok" class="primary" id="abc-ok">Import</button></div>
+  </form>
+</dialog>
+<input type="file" id="file-input" accept=".json,.mid,.midi,.abc,.txt,application/json,audio/midi" hidden>
+<script src="./app.js?v=/*VERSION*/" defer></script>
+</body>
+</html>

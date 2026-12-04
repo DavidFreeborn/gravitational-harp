@@ -1,0 +1,24 @@
+{
+  "name": "gravitational-harp",
+  "version": "1.0.0",
+  "description": "Planets on Kepler orbits pluck strings around a star; a score compiler designs the orbits and strings to play a given piece.",
+  "scripts": {
+    "build": "node scripts/build.mjs",
+    "test": "node --test test/*.test.mjs",
+    "test:browser": "node scripts/browser-test.mjs",
+    "audit:a11y": "node scripts/a11y.mjs",
+    "audit:performance": "node scripts/perf.mjs"
+  },
+  "license": "MIT",
+  "devDependencies": {
+    "axe-core": "^4.14.1",
+    "esbuild": "^0.25.12",
+    "katex": "^0.16.47",
+    "playwright-core": "1.63"
+  },
+  "type": "module",
+  "private": true,
+  "engines": {
+    "node": ">=20"
+  }
+}

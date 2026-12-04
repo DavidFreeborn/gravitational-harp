@@ -1,0 +1,89 @@
+<h3>The instrument</h3>
+<p>A star sits at the centre. Planets move around it under its gravity, and straight strings are stretched between fixed anchor points in the same plane. Whenever a planet's path crosses a string, the planet catches the string, displaces it and lets it go: the string is plucked, like a harp string under a finger. What you hear is the sum of these plucks, each computed from the physics of the string that was struck. What you see is the same model: orbits, strings drawn with their real relative lengths and thicknesses, and the swept envelope of each vibrating string.</p>
+<p>Because Kepler orbits are exactly periodic, a well-chosen set of orbits and strings plays a loop forever, like the pinned cylinder of a music box. The Score view runs the problem the other way round: you write the music, and the program designs orbits, planets and strings that play it exactly.</p>
+
+<h3>Orbits follow Kepler's laws</h3>
+<p>With fixed orbits each planet is a test particle in the field of a star of mass \(M_\star\). Its orbit is an ellipse with the star at one focus, semi-major axis \(a\), eccentricity \(e\) and periapsis direction \(\varpi\). Its position at time \(t\) follows from Kepler's equation for the eccentric anomaly \(E\),</p>
+<div class="equation">\[ M = E - e \sin E, \qquad M = M_0 + n t, \qquad n = \sqrt{G M_\star / a^3}, \]</div>
+<p>where \(M\) is the mean anomaly, \(n\) the mean motion and \(G\) the gravitational constant. In the frame of the ellipse the planet is at \(x' = a(\cos E - e)\), \(y' = a\sqrt{1-e^2}\,\sin E\), rotated by \(\varpi\). The equation is solved to machine precision by Newton iteration with a higher-order correction (Danby 1988), so positions carry no accumulated error however long the piece plays. Kepler's third law,</p>
+<div class="equation">\[ P = 2\pi \sqrt{\frac{a^3}{G M_\star}}, \]</div>
+<p>fixes each orbit's period \(P\) by its size alone. Eccentric orbits with the same \(a\) share a period; this is why dragging an orbit's periapsis handle changes its shape but not its rhythm. On an eccentric orbit the planet moves fastest near the star (Kepler's second law), which the planet trails show: each trail covers the same span of time.</p>
+
+<h3>Crossing times are computed in closed form</h3>
+<p>A string lies on the line \(\hat{\mathbf n}\cdot\mathbf x = c\). Substituting the parametrised ellipse gives \(\alpha\cos E + \beta\sin E = \gamma\), whose solutions are \(E = \phi \pm \arccos(\gamma/\rho)\) with \(\rho = \sqrt{\alpha^2+\beta^2}\) and \(\phi = \operatorname{atan2}(\beta,\alpha)\). Each solution inside the segment is a crossing; Kepler's equation turns it into a mean anomaly and hence into a time, which then repeats every period. The program therefore knows the exact moment of every pluck in advance. It schedules each one on the audio clock with sample accuracy, about a sixth of a second ahead, and the animation follows the clock that is actually reaching your ears.</p>
+
+<h3>Tempo is the star's mass</h3>
+<p>Scaling the mass of every body by \(\lambda^2\) leaves the orbits' shapes unchanged and runs the whole motion \(\lambda\) times faster, because time enters Newton's law only through \(G M t^2\). The tempo control is therefore a change of the star's mass (and of the planets', in proportion); the readout gives the mass that corresponds to the tempo you hear. The strings are untouched, so every note keeps its pitch.</p>
+
+<h3>Spiralling orbits</h3>
+<p>Two laws of slow orbital migration are offered. In both, the eccentricity and orientation are held fixed while the semi-major axis changes, and the mean anomaly is the exact integral of the changing mean motion, so the phase stays consistent. A steady drag gives exponential change with e-folding time \(\tau\),</p>
+<div class="equation">\[ a(t) = a_0\, e^{\pm t/\tau}, \qquad M(t) = M_0 + n_0\,\frac{1 - e^{\mp 3t/2\tau}}{\pm 3/(2\tau)}. \]</div>
+<p>Emission of gravitational radiation by a circular binary shrinks the orbit as \(\dot a = -\beta/a^3\) (Peters 1964), so that</p>
+<div class="equation">\[ a(t)^4 = a_0^4 - 4\beta t, \qquad M(t) = M_0 + \sqrt{G M_\star}\;\frac{a_0^{5/2} - a(t)^{5/2}}{5\beta/2}. \]</div>
+<p>Here \(\beta\) is chosen so that the outermost planet reaches the star after one timescale; the real coefficient for bodies of these masses would be absurdly small, so this is the law's shape rather than its astrophysical rate. A planet is absorbed when its periapsis meets the star. Crossings are found by sampling each path 720 times per orbit and refining every sign change of the string's line equation by bisection.</p>
+
+<h3>Mutual gravity</h3>
+<p>In the N-body mode the star and planets attract one another,</p>
+<div class="equation">\[ \ddot{\mathbf r}_i = \sum_{j\neq i} G m_j \,\frac{\mathbf r_j - \mathbf r_i}{\lvert\mathbf r_j - \mathbf r_i\rvert^{3}}, \]</div>
+<p>integrated in the barycentric frame with the adaptive Dormand–Prince 5(4) method (Dormand and Prince 1980) at a relative tolerance of \(10^{-11}\). Initial conditions are the heliocentric Kepler states of the orbits as drawn. The panel reports the drift in total energy, typically below \(10^{-9}\) over many orbits. Bodies that touch merge, conserving momentum. Positions between steps, and crossing times, come from cubic Hermite interpolation of the integrator's positions and velocities. The star now wobbles about the barycentre while the strings stay fixed, so the music drifts as the orbits exchange energy and angular momentum; the Laplace resonance preset shows this with three moons locked in the 1 : 2 : 4 ratio of Io, Europa and Ganymede.</p>
+
+<h3>Strings: pitch, stress and stiffness</h3>
+<p>A string of length \(\ell\) under tension \(T\), with linear density \(\mu\), carries transverse waves at speed \(c = \sqrt{T/\mu}\). Its core has diameter \(d\) and Young's modulus \(E\), which add bending stiffness, so the partials are slightly sharp of a harmonic series (Fletcher 1964):</p>
+<div class="equation">\[ f_n = n f_0 \sqrt{1 + B n^2}, \qquad f_0 = \frac{1}{2\ell}\sqrt{\frac{T}{\mu}}, \qquad B = \frac{\pi^3 E d^4}{64\, T \ell^2}. \]</div>
+<p>Every string is tuned so that its sounding fundamental \(f_1 = f_0\sqrt{1+B}\) is the intended pitch. The stress in the core is \(\sigma = T/A = w\rho\,(2 f_0 \ell)^2\), where \(\rho\) is the core density and \(w \ge 1\) the factor by which a copper winding multiplies the mass without adding stiffness. For a plain string the stress depends only on the product of pitch and length, so a string cannot exceed</p>
+<div class="equation">\[ \ell_{\max}(f) = \frac{1}{2f}\sqrt{\frac{\sigma_{\text{safe}}}{\rho}} \]</div>
+<p>without breaking. High notes need short strings, and low notes on short strings need heavy windings: this is why a harp is triangular. Given a pitch and a length, the program chooses among nylon, gut and steel cores, plain or wound, the combination that keeps the stress between about 12 and 55 per cent of the breaking strength (65 per cent at most), the tension moderate and the inharmonicity small. The inspector reports the result for any string. Following concert-harp practice, C strings are drawn red and F strings dark blue.</p>
+
+<h3>The pluck</h3>
+<p>A planet releases the string from rest in a triangular shape with height \(h\) (the pluck depth) at fraction \(\beta\) of its length, the point where the path crosses it. Projecting this shape onto the modes \(\sin(n\pi x/\ell)\) gives amplitudes</p>
+<div class="equation">\[ a_n = \frac{2h\,\sin(n\pi\beta)}{n^2\pi^2\,\beta(1-\beta)}, \]</div>
+<p>so a string plucked at its midpoint lacks even harmonics and one plucked near an end is bright. The sound is taken as the transverse force on the anchor at one end, as a bridge pickup or a soundboard would receive it,</p>
+<div class="equation">\[ F(t) = \sum_n T k_n a_n \,\operatorname{sinc}\!\left(\frac{n\pi w_p}{2\ell}\right) e^{-\gamma_n t} \cos(2\pi f_n t), \qquad k_n = \frac{n\pi}{\ell}, \]</div>
+<p>where the sinc factor accounts for a plectrum of finite width \(w_p\), here the planet's radius. During the few milliseconds before release the force rises smoothly to its starting value, as the planet loads the string, so the waveform has no click. A new pluck of a string that is still ringing damps the old vibration while the planet is in contact, as a harpist's finger would.</p>
+
+<h3>Damping and sound</h3>
+<p>Each mode decays at the rate</p>
+<div class="equation">\[ \gamma_n = \frac{R(f_n)}{2\mu} + \pi f_n\left(\frac{E I k_n^2}{T}\,\delta_{\text{ve}} + \frac{1}{Q}\right) + 2 f_0 Z_0 G_b, \qquad R(f) = 2\pi\eta + 2\pi d\sqrt{\pi\eta\rho_{\text{air}} f}. \]</div>
+<p>The first term is viscous air drag on a cylinder (after Valette 1995), with \(\eta\) and \(\rho_{\text{air}}\) the viscosity and density of air at 20 °C; the second is viscoelastic loss in bending (\(I = \pi d^4/64\), loss angle \(\delta_{\text{ve}}\)) and the intrinsic loss of the material (quality factor \(Q\)); the third is energy flowing into the anchors, treated as a bridge of real mobility \(G_b\), with \(Z_0 = \sqrt{T\mu}\) the string's wave impedance (Gough 1981). The Sustain control sets \(G_b\). Higher partials die away faster, as on a real harp.</p>
+<p>Each pluck is synthesised by summing its modes, each generated exactly by the two-pole recursion \(y_k = 2r\cos\theta\,y_{k-1} - r^2 y_{k-2}\) with \(r = e^{-\gamma_n/f_s}\) and \(\theta = 2\pi f_n/f_s\) at the sample rate \(f_s\); partials above 17 kHz are omitted, so nothing aliases. The rendering runs in a background thread and each sound is reused whenever the same string is plucked at the same point. The output passes through a gentle soundboard voicing, a synthetic room and a limiter. The stereo position of each note follows where on the instrument it was plucked.</p>
+
+<h3>From a score to orbits</h3>
+<p>The notes of a looping score form a set \(E\) of (time, pitch) pairs. One orbit of period \(P\) carrying planets at time offsets \(\Phi\) and strings at orbital times \(S\) plays exactly</p>
+<div class="equation">\[ E = S \oplus \Phi \pmod{P}, \]</div>
+<p>since every planet plucks every string on its orbit. Strings on one orbit must sit at different points, because a planet cannot pluck two at once. The compiler looks for factorisations of this kind in three ways. If a part repeats with period \(p_0\), one copy of its strings suffices. If its notes repeat at a shift that does not divide the loop (an AABB form, a canon, a round), several planets share one orbit and the same strings: Frère Jacques becomes four planets and thirteen strings for 104 notes per loop, and the three violins of Pachelbel's canon share a single orbit. Simultaneous notes on one orbit are separated by making the orbit last several repeats of the pattern (several loops, if the part never repeats), with one planet per repeat, so that the strings can spread around it. A small branch-and-bound search then chooses the period of each orbit so that the total number of strings, planets and orbits is small, the orbits are distinct and well spaced, and low parts receive the outer orbits, which leave room for long strings. Kepler's third law then fixes every radius:</p>
+<div class="equation">\[ a_i = a_{\max}\left(\frac{P_i}{P_{\max}}\right)^{2/3}. \]</div>
+<p>Each string is a straight segment through the point where its planet must be at the moment of the note. Its tilt, length and pluck point are chosen from a ranked set of candidates so that it crosses its own orbit exactly once, crosses no other orbit, keeps its anchors clear of every planet's path and keeps its distance from the star and from other strings; its physical make-up then follows from its length and pitch as described above. Finally every crossing of the finished instrument is computed in closed form and compared with the score over a full cycle. A design is accepted only if every note sounds once, at the right pitch, at the right time; the timing error of the presets is below \(10^{-12}\) s.</p>
+
+<h3>Tuning</h3>
+<p>Pitches default to equal temperament with \(A_4 = 440\) Hz, \(f = 440 \cdot 2^{(m-69)/12}\) Hz for MIDI note \(m\). Just intonation (5-limit), Pythagorean tuning and quarter-comma meantone are built on the chosen tonic, which keeps its equal-tempered pitch; Werckmeister III is a circulating temperament. Changing the tuning turns each string's tension, as a harpist would with the tuning key, without changing its material or gauge.</p>
+
+<h3>Scale of the imagined instrument</h3>
+<p>Everything is computed in SI units. The instruments here are two to five metres across, with strings from about 6 to 90 cm under tensions of 60 to 110 N. For loops of ten seconds to a minute, the star must then have a mass of \(10^{8}\) to \(10^{11}\) kg (a large hill or a small asteroid) packed into a ball some ten centimetres across: a density of \(10^{11}\) to \(10^{14}\) kg m\(^{-3}\), between white-dwarf and neutron-star matter. The planets are taken to be heavy enough that a pluck, which takes millijoules from a planet, leaves its orbit effectively unchanged. Sound needs air, so the instrument is imagined in an atmosphere; we ignore the drag of that air on the planets.</p>
+
+<h3>Simplifications and limits</h3>
+<ul>
+<li>String vibration is linear: amplitudes are a few millimetres, so tension modulation and pitch glide are neglected, and each string vibrates in one plane.</li>
+<li>The drawn displacement of a vibrating string is the envelope \(\sum_n \lvert a_n\rvert e^{-\gamma_n t}\lvert\sin(n\pi x/\ell)\rvert\) of its first eight modes, magnified so that a typical pluck sweeps a few pixels (twenty to fifty times its true size at the default zoom). A real string vibrates too fast for any display, so what you see is the blur your eye would see.</li>
+<li>Each pluck is normalised to the same energy so that notes of different pitch are evenly balanced; loudness then scales with the pluck depth of each planet (and the dynamic of its part). The soundboard voicing, room and limiter are conventional studio processing rather than physics.</li>
+<li>The plectrum is a rigid planet that releases the string cleanly. Real fingers and plectra slide, and the release shape depends on friction.</li>
+<li>In the spiralling modes eccentricity and orientation are frozen; real drag tends to circularise orbits.</li>
+<li>Very dense or wide scores may need more planets, longer orbits or shorter strings than is comfortable. The compiler reports any note it could not give a string; none of the presets has one.</li>
+<li>Note durations in the score are kept for editing and MIDI export, but a plucked string rings until it decays or is plucked again.</li>
+</ul>
+
+<h3>References</h3>
+<ol class="refs">
+<li>J. Kepler, <i>Harmonices Mundi</i> (Linz, 1619). Book V relates the planets' angular speeds to musical intervals.</li>
+<li>J. M. A. Danby, <i>Fundamentals of Celestial Mechanics</i>, 2nd edn (Willmann-Bell, 1988).</li>
+<li>C. D. Murray and S. F. Dermott, <i>Solar System Dynamics</i> (Cambridge University Press, 1999).</li>
+<li>E. M. Standish, <i>Keplerian Elements for Approximate Positions of the Major Planets</i> (JPL Solar System Dynamics). Source of the J2000 elements in “The inner planets”.</li>
+<li>P. C. Peters, “Gravitational radiation and the motion of two point masses”, <i>Physical Review</i> 136 (1964) B1224–B1232.</li>
+<li>J. R. Dormand and P. J. Prince, “A family of embedded Runge–Kutta formulae”, <i>Journal of Computational and Applied Mathematics</i> 6 (1980) 19–26.</li>
+<li>H. Fletcher, “Normal vibration frequencies of a stiff piano string”, <i>Journal of the Acoustical Society of America</i> 36 (1964) 203–209.</li>
+<li>C. E. Gough, “The theory of string resonances on musical instruments”, <i>Acustica</i> 49 (1981) 124–141.</li>
+<li>C. Valette, “The mechanics of vibrating strings”, in A. Hirschberg, J. Kergomard and G. Weinreich (eds), <i>Mechanics of Musical Instruments</i> (Springer, 1995) 115–183.</li>
+<li>N. H. Fletcher and T. D. Rossing, <i>The Physics of Musical Instruments</i>, 2nd edn (Springer, 1998).</li>
+<li>J. O. Smith III, <i>Physical Audio Signal Processing</i> (W3K Publishing, 2010).</li>
+<li>C. Walshaw, <i>The ABC Music Standard 2.1</i> (2011), the notation read by Import ABC.</li>
+</ol>
+<p>The pieces are public domain. Bass lines marked “arr.” were written for this instrument. Source code and tests: <a href="https://github.com/DavidFreeborn/gravitational-harp">github.com/DavidFreeborn/gravitational-harp</a>.</p>
