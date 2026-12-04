@@ -24,6 +24,7 @@ for (const p of SCORES) {
   const score = parseABC(p.abc);
   const { doc, report } = compileScore(score, { tuning: { system: 'equal', a4: 440, tonic: score.key.tonic } });
   if (!report.verification.ok || report.failures.length) throw new Error('preset failed verification: ' + p.id);
+  delete doc.report.ms;  // wall-clock compile time; dropped so builds are reproducible
   precompiled[p.id] = doc;
 }
 
