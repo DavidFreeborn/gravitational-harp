@@ -13,7 +13,7 @@ import { compileScore, describeReport } from '../compile/compiler.js';
 import { emptyDoc, normaliseDoc, cloneDoc, serialise, History, encodeLink, decodeLink, assignIds, retuneAll, beatSeconds, barSeconds, isCompound } from '../state.js';
 import { HarpView } from '../render/harpview.js';
 import { ScoreView } from '../render/scoreview.js';
-import { partColor } from '../render/colors.js';
+import { partColor, christmasSeason } from '../render/colors.js';
 import { Editor } from './edit.js';
 import { SCORES } from '../presets/scores.js';
 import { SYSTEMS } from '../presets/systems.js';
@@ -24,7 +24,8 @@ const PRECOMPILED = typeof __PRESETS__ !== 'undefined' ? __PRESETS__ : null;
 const DENSE = 700; // notes per loop above which the instrument becomes crowded
 const AUTOSAVE_KEY = 'gravitational-harp:last';
 const $ = (id) => document.getElementById(id);
-const DEFAULT_PIECE = 'pachelbel';
+const DEFAULT_PIECE = christmasSeason() ? 'jingle-bells' : 'pachelbel';
+const FESTIVE_KEY = 'gravitational-harp:decorations';
 const LEVELS = [['pp', 0.45], ['p', 0.65], ['mp', 0.82], ['mf', 1], ['f', 1.22], ['ff', 1.45]];
 
 function el(tag, attrs = {}, ...children) {
@@ -102,6 +103,7 @@ export class App {
     });
     this._buildStatic();
     this._bindUI();
+    this._initDecorations();
     this._startTimers();
     new ResizeObserver(() => this._resize()).observe($('harp-pane'));
     window.addEventListener('resize', () => this._fitField());
@@ -1032,15 +1034,25 @@ export class App {
     this._resize();
   }
 
+  // Christmas decorations: on from 1 December to Twelfth Night unless the
+  // visitor has chosen otherwise; the choice is remembered.
+  _initDecorations() {
+    let stored = null;
+    try { stored = localStorage.getItem(FESTIVE_KEY); } catch { /* unavailable */ }
+    const on = stored === null ? christmasSeason() : stored === '1';
+    $('opt-festive').checked = on;
+    this.harpView.setFestive(on);
+  }
+
   // ================================================================= UI wiring
   _buildStatic() {
     const lib = $('library');
     lib.append(el('option', { value: '', text: 'Your instrument', disabled: true }));
-    const g1 = el('optgroup', { label: 'Pieces' });
-    for (const p of SCORES) g1.append(el('option', { value: p.id, text: `${p.title} · ${p.short}` }));
-    const g2 = el('optgroup', { label: 'Physics' });
-    for (const p of SYSTEMS) g2.append(el('option', { value: p.id, text: `${p.title} · ${p.short}` }));
-    lib.append(g1, g2);
+    const group = (label, list) => { const g = el('optgroup', { label }); for (const p of list) g.append(el('option', { value: p.id, text: `${p.title} · ${p.short}` })); return g; };
+    const pieces = group('Pieces', SCORES.filter((p) => !p.group));
+    const christmas = group('Christmas', SCORES.filter((p) => p.group === 'christmas'));
+    const physics = group('Physics', SYSTEMS);
+    if (christmasSeason()) lib.append(christmas, pieces, physics); else lib.append(pieces, christmas, physics);
     for (const sel of [$('key-tonic'), $('tuning-tonic')]) KEY_NAMES.forEach((n, i) => sel.append(el('option', { value: String(i), text: n })));
   }
 
@@ -1152,6 +1164,11 @@ export class App {
     });
     $('opt-labels').addEventListener('change', () => { this.harpView.options.labels = $('opt-labels').checked; this.harpView.modelChanged(); });
     $('opt-trails').addEventListener('change', () => { this.harpView.options.trails = $('opt-trails').checked; this.requestFrame(); });
+    $('opt-festive').addEventListener('change', () => {
+      const on = $('opt-festive').checked;
+      this.harpView.setFestive(on);
+      try { localStorage.setItem(FESTIVE_KEY, on ? '1' : '0'); } catch { /* unavailable */ }
+    });
     $('opt-snap').addEventListener('change', () => { this.options.snap = $('opt-snap').checked; });
 
     document.addEventListener('keydown', (e) => this._key(e));

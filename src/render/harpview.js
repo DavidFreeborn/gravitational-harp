@@ -5,12 +5,20 @@ import { TAU, positionFromE, solveKepler, meanMotion, elementsFromState, G, semi
 import { stringProps, displacementModes, pluckModes, naturalFrequency, maxLengthForFrequency, designString } from '../physics/strings.js';
 import { pointSegmentDistance } from '../physics/geometry.js';
 import { frequency, noteName, inScale } from '../music/pitch.js';
-import { partColor, stringColor, withAlpha, INK, ORBIT, STAR_CORE, STAR_LIMB, MUTED } from './colors.js';
+import { partColor, withAlpha, mix, INK, ORBIT, STAR_CORE, STAR_LIMB, MUTED, C_STRING, F_STRING, FESTIVE } from './colors.js';
 import { retuneString, beatSeconds } from '../state.js';
 
 const VIS_GAIN = 7;       // px of drawn excursion for a reference pluck (displacement is exaggerated)
 const TRAIL_TIME = 0.45;  // s of orbital clock shown behind each planet
 const HIT = 8;
+const BULB_GAP = 15;      // px between fairy lights along a string
+const PLAIN = { orbit: ORBIT, ink: INK, label: MUTED, wire: INK, cWire: C_STRING, fWire: F_STRING };
+
+// Deterministic pseudo-random numbers, so decorations do not jump between redraws.
+function rng(seed) {
+  let s = seed >>> 0;
+  return () => { s = (s + 0x6D2B79F5) >>> 0; let t = s; t = Math.imul(t ^ (t >>> 15), t | 1); t ^= t + Math.imul(t ^ (t >>> 7), t | 61); return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
+}
 
 export class HarpView {
   constructor(canvas, app) {
@@ -29,9 +37,28 @@ export class HarpView {
     this.pointers = new Map();
     this.staticDirty = true;
     this.state = { planets: [], star: [0, 0] };
-    this.options = { labels: false, trails: true, snap: true, reducedMotion: matchMedia('(prefers-reduced-motion: reduce)').matches };
+    this.options = { labels: false, trails: true, snap: true, festive: false, reducedMotion: matchMedia('(prefers-reduced-motion: reduce)').matches };
     this.dpr = 1; this.w = 600; this.h = 600;
+    this.snowT = 0;          // seconds of falling snow (advances only while playing)
+    this._lastFrame = null;
+    this._flakes = null;
+    this._glow = new Map();  // pre-rendered fairy-light halos by colour
     this._bind();
+  }
+
+  get theme() { return this.options.festive ? FESTIVE : PLAIN; }
+
+  setFestive(on) {
+    this.options.festive = !!on;
+    this.staticDirty = true;
+    this.app.requestFrame();
+  }
+
+  _wire(note) {
+    const T = this.theme;
+    if (note === null || note === undefined) return T.wire;
+    const pc = ((note % 12) + 12) % 12;
+    return pc === 0 ? T.cWire : pc === 5 ? T.fWire : T.wire;
   }
 
   // ------------------------------------------------------------ setup
@@ -62,6 +89,8 @@ export class HarpView {
       c.width = Math.round(this.w * dpr);
       c.height = Math.round(this.h * dpr);
     }
+    this._flakes = null;
+    this._glow.clear();
     if (this.view.auto) this.fit(false);
     this.staticDirty = true;
     this.app.requestFrame();
@@ -130,11 +159,18 @@ export class HarpView {
     ctx.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
     this.dyn.stateAt(u, this.state);
     this.u = u;
+    const festive = this.options.festive;
+    // snow falls while the music plays; it never keeps the page busy when paused
+    const now = performance.now() / 1000;
+    if (festive && this.app.transport.playing && !this.options.reducedMotion && this._lastFrame !== null) this.snowT += Math.min(0.1, now - this._lastFrame);
+    this._lastFrame = now;
+    if (festive) this._drawSnow(ctx);
     if (this.doc.dynamics.mode !== 'kepler') this._drawOsculating(ctx, u);
     this._activatePlucks(u);
     this._drawVibrations(ctx, u);
     this._drawSelection(ctx, u);
-    if (this.doc.dynamics.mode === 'nbody') this._drawStar(ctx, this.state.star[0], this.state.star[1]);
+    if (festive) this._drawChristmasStar(ctx, this.state.star[0], this.state.star[1]);
+    else if (this.doc.dynamics.mode === 'nbody') this._drawStar(ctx, this.state.star[0], this.state.star[1]);
     this._drawPlanets(ctx, u);
     this._drawDrag(ctx);
   }
@@ -142,14 +178,18 @@ export class HarpView {
   _drawStatic() {
     const ctx = this.sctx;
     const d = this.doc;
+    const T = this.theme;
+    const festive = this.options.festive;
     ctx.setTransform(1, 0, 0, 1, 0, 0);
     ctx.clearRect(0, 0, this.static.width, this.static.height);
     ctx.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
     ctx.lineCap = 'round';
+    if (festive) this._drawSky(ctx);
     if (d.dynamics.mode === 'kepler') {
       const seen = new Set();
-      ctx.strokeStyle = ORBIT;
-      ctx.lineWidth = 1;
+      ctx.strokeStyle = T.orbit;
+      ctx.lineWidth = festive ? 1.6 : 1;
+      if (festive) ctx.setLineDash([0.1, 5]); // a string of gold beads
       for (const p of d.planets) {
         const key = `${p.a.toPrecision(9)}|${p.e.toPrecision(6)}|${(p.e ? p.w : 0).toFixed(6)}`;
         if (seen.has(key)) continue;
@@ -157,11 +197,165 @@ export class HarpView {
         this._orbitPath(ctx, p, 0, 0);
         ctx.stroke();
       }
+      ctx.setLineDash([]);
     }
-    for (const s of d.strings) this._drawString(ctx, s, null);
+    d.strings.forEach((s, i) => this._drawString(ctx, s, null, i));
     if (this.options.labels) this._drawLabels(ctx);
-    if (d.dynamics.mode !== 'nbody') this._drawStar(ctx, 0, 0);
+    if (!festive && d.dynamics.mode !== 'nbody') this._drawStar(ctx, 0, 0);
     this.staticDirty = false;
+  }
+
+  // ------------------------------------------------------------ decorations
+  _drawSky(ctx) {
+    const g = ctx.createLinearGradient(0, 0, 0, this.h);
+    g.addColorStop(0, FESTIVE.skyTop);
+    g.addColorStop(1, FESTIVE.skyBottom);
+    ctx.fillStyle = g;
+    ctx.fillRect(0, 0, this.w, this.h);
+    // distant stars, fixed to the frame
+    const r = rng(20261225);
+    const n = Math.round(Math.min(160, this.w * this.h / 5200));
+    for (let i = 0; i < n; i++) {
+      const x = r() * this.w, y = r() * this.h, a = 0.18 + 0.5 * r() * r(), s = r() < 0.1 ? 1.3 : 0.8;
+      ctx.fillStyle = `rgba(255,255,255,${a.toFixed(3)})`;
+      ctx.fillRect(x, y, s, s);
+    }
+    // holly in the upper corners when the instrument leaves room for it
+    const cx = this.sx(0), cy = this.sy(0), R = this.extent() * this.view.k;
+    const size = Math.min(64, Math.max(this.w, this.h) * 0.07);
+    for (const side of [-1, 1]) {
+      const x = side < 0 ? 14 + size * 0.55 : this.w - 14 - size * 0.55, y = 12 + size * 0.45;
+      if (size >= 30 && Math.hypot(x - cx, y - cy) > R + size * 1.1) this._holly(ctx, x, y, size, side);
+    }
+  }
+
+  _holly(ctx, x, y, s, side) {
+    ctx.save();
+    ctx.translate(x, y);
+    ctx.scale(-side * s / 60, s / 60);
+    const leaf = (angle, len, wid) => {
+      ctx.save();
+      ctx.rotate(angle);
+      const pts = [[0.2, 0.5], [0.45, 0.58], [0.72, 0.45]];
+      ctx.beginPath();
+      ctx.moveTo(0, 0);
+      let px = 0, py = 0;
+      for (const [fx, fy] of [...pts, [1, 0]]) { const X = fx * len, Y = -fy * wid / 2 * 2; ctx.quadraticCurveTo((px + X) / 2, (py + Y) / 2 * 0.35, X, Y); px = X; py = Y; }
+      for (const [fx, fy] of [...pts].reverse().concat([[0, 0]])) { const X = fx * len, Y = fy * wid / 2 * 2; ctx.quadraticCurveTo((px + X) / 2, (py + Y) / 2 * 0.35, X, Y); px = X; py = Y; }
+      ctx.closePath();
+      const g = ctx.createLinearGradient(0, -wid, len * 0.4, wid);
+      g.addColorStop(0, '#3f9e57');
+      g.addColorStop(1, '#16592b');
+      ctx.fillStyle = g;
+      ctx.fill();
+      ctx.strokeStyle = 'rgba(214, 240, 200, 0.35)';
+      ctx.lineWidth = 1.2;
+      ctx.beginPath(); ctx.moveTo(len * 0.06, 0); ctx.lineTo(len * 0.9, 0); ctx.stroke();
+      ctx.restore();
+    };
+    leaf(0.32, 46, 15);
+    leaf(1.25, 42, 14);
+    leaf(-0.5, 38, 13);
+    for (const [bx, by] of [[-2, -3], [6, 4], [-5, 7]]) {
+      const g = ctx.createRadialGradient(bx - 1.6, by - 1.8, 0.5, bx, by, 6);
+      g.addColorStop(0, '#ff9b8f');
+      g.addColorStop(0.45, '#e0262e');
+      g.addColorStop(1, '#8e1018');
+      ctx.fillStyle = g;
+      ctx.beginPath(); ctx.arc(bx, by, 5.6, 0, TAU); ctx.fill();
+    }
+    ctx.restore();
+  }
+
+  _ensureFlakes() {
+    const n = Math.round(Math.min(220, Math.max(50, this.w * this.h / 6500)));
+    if (this._flakes && this._flakes.n === n) return this._flakes;
+    const r = rng(1225);
+    const f = { n, x: new Float32Array(n), y: new Float32Array(n), r: new Float32Array(n), v: new Float32Array(n), amp: new Float32Array(n), om: new Float32Array(n), ph: new Float32Array(n), layer: new Uint8Array(n) };
+    for (let i = 0; i < n; i++) {
+      const depth = r();                       // 0 far .. 1 near
+      f.x[i] = r(); f.y[i] = r();
+      f.r[i] = 0.7 + 1.7 * depth;
+      f.v[i] = 9 + 26 * depth;                 // px s⁻¹: nearer flakes fall faster
+      f.amp[i] = 3 + 10 * r();
+      f.om[i] = 0.4 + 0.9 * r();
+      f.ph[i] = TAU * r();
+      f.layer[i] = depth < 0.4 ? 0 : depth < 0.8 ? 1 : 2;
+    }
+    return (this._flakes = f);
+  }
+
+  _drawSnow(ctx) {
+    const f = this._ensureFlakes();
+    const T = this.snowT, W = this.w, H = this.h + 8;
+    const alpha = [0.38, 0.62, 0.85];
+    for (let L = 0; L < 3; L++) {
+      ctx.beginPath();
+      for (let i = 0; i < f.n; i++) {
+        if (f.layer[i] !== L) continue;
+        const y = ((f.y[i] * H + f.v[i] * T) % H) - 4;
+        const x = ((f.x[i] * W + f.amp[i] * Math.sin(f.om[i] * T + f.ph[i])) % W + W) % W;
+        ctx.moveTo(x + f.r[i], y);
+        ctx.arc(x, y, f.r[i], 0, TAU);
+      }
+      ctx.fillStyle = `rgba(255,255,255,${alpha[L]})`;
+      ctx.fill();
+    }
+  }
+
+  _drawChristmasStar(ctx, x, y) {
+    const R = Math.max(6, this.doc.star.radius * this.view.k);
+    const X = this.sx(x), Y = this.sy(y);
+    const rot = this.options.reducedMotion ? 0 : this.snowT * 0.05;
+    const halo = ctx.createRadialGradient(X, Y, 0, X, Y, R * 4.5);
+    halo.addColorStop(0, 'rgba(255, 222, 140, 0.5)');
+    halo.addColorStop(0.35, 'rgba(255, 210, 120, 0.16)');
+    halo.addColorStop(1, 'rgba(255, 210, 120, 0)');
+    ctx.fillStyle = halo;
+    ctx.beginPath(); ctx.arc(X, Y, R * 4.5, 0, TAU); ctx.fill();
+    ctx.beginPath();
+    for (let i = 0; i < 16; i++) {
+      const a = rot + (i * Math.PI) / 8 - Math.PI / 2;
+      const r = i % 2 ? R * 0.42 : i % 4 === 0 ? R * 2.4 : R * 1.45;
+      const px = X + r * Math.cos(a), py = Y + r * Math.sin(a);
+      if (i) ctx.lineTo(px, py); else ctx.moveTo(px, py);
+    }
+    ctx.closePath();
+    const g = ctx.createRadialGradient(X, Y, 0, X, Y, R * 2.4);
+    g.addColorStop(0, '#fffbe8');
+    g.addColorStop(0.35, '#ffd863');
+    g.addColorStop(1, '#d98f17');
+    ctx.fillStyle = g;
+    ctx.fill();
+  }
+
+  _glowSprite(color) {
+    let c = this._glow.get(color);
+    if (c) return c;
+    const S = Math.round(48 * this.dpr);
+    c = document.createElement('canvas');
+    c.width = c.height = S;
+    const g = c.getContext('2d');
+    const grad = g.createRadialGradient(S / 2, S / 2, 0, S / 2, S / 2, S / 2);
+    grad.addColorStop(0, '#ffffff');
+    grad.addColorStop(0.12, mix(color, '#ffffff', 0.55));
+    grad.addColorStop(0.3, withAlpha(color, 0.55));
+    grad.addColorStop(1, withAlpha(color, 0));
+    g.fillStyle = grad;
+    g.fillRect(0, 0, S, S);
+    this._glow.set(color, c);
+    return c;
+  }
+
+  _bulbs(s, i, x1, y1, x2, y2) {
+    const L = Math.hypot(x2 - x1, y2 - y1);
+    const n = Math.max(1, Math.min(16, Math.floor(L / BULB_GAP)));
+    const out = [];
+    for (let k = 0; k < n; k++) {
+      const t = (k + 0.5) / n;
+      out.push([x1 + (x2 - x1) * t, y1 + (y2 - y1) * t, FESTIVE.bulbs[(i * 2 + k) % FESTIVE.bulbs.length]]);
+    }
+    return out;
   }
 
   _orbitPath(ctx, o, cx, cy) {
@@ -181,11 +375,28 @@ export class HarpView {
     return Math.max(0.9, Math.min(2.8, 0.75 + 0.75 * dOut));
   }
 
-  _drawString(ctx, s, color) {
+  _drawString(ctx, s, color, index = 0) {
     const x1 = this.sx(s.x1), y1 = this.sy(s.y1), x2 = this.sx(s.x2), y2 = this.sy(s.y2);
-    ctx.strokeStyle = color || stringColor(s.note);
-    ctx.lineWidth = this._stringWidth(s);
+    ctx.strokeStyle = color || this._wire(s.note);
+    ctx.lineWidth = this.options.festive ? Math.max(0.8, this._stringWidth(s) * 0.75) : this._stringWidth(s);
     ctx.beginPath(); ctx.moveTo(x1, y1); ctx.lineTo(x2, y2); ctx.stroke();
+    if (this.options.festive) {
+      // fairy lights, softly lit; a pluck makes them flare
+      ctx.globalCompositeOperation = 'lighter';
+      for (const [x, y, c] of this._bulbs(s, index, x1, y1, x2, y2)) {
+        ctx.globalAlpha = 0.32;
+        ctx.drawImage(this._glowSprite(c), x - 6, y - 6, 12, 12);
+      }
+      ctx.globalAlpha = 1;
+      ctx.globalCompositeOperation = 'source-over';
+      for (const [x, y, c] of this._bulbs(s, index, x1, y1, x2, y2)) {
+        ctx.fillStyle = mix(c, '#ffffff', 0.15);
+        ctx.beginPath(); ctx.arc(x, y, 1.7, 0, TAU); ctx.fill();
+      }
+      ctx.fillStyle = FESTIVE.peg;
+      for (const [x, y] of [[x1, y1], [x2, y2]]) { ctx.beginPath(); ctx.arc(x, y, 2.1, 0, TAU); ctx.fill(); }
+      return;
+    }
     // anchor pegs
     ctx.fillStyle = '#fff';
     ctx.lineWidth = 1;
@@ -196,7 +407,7 @@ export class HarpView {
 
   _drawLabels(ctx) {
     ctx.font = '11px system-ui, -apple-system, "Segoe UI", sans-serif';
-    ctx.fillStyle = MUTED;
+    ctx.fillStyle = this.theme.label;
     ctx.textBaseline = 'middle';
     const fifths = this.app.keyFifths();
     for (const s of this.doc.strings) {
@@ -224,7 +435,7 @@ export class HarpView {
   _drawOsculating(ctx, u) {
     ctx.save();
     ctx.setLineDash([3, 4]);
-    ctx.strokeStyle = ORBIT;
+    ctx.strokeStyle = this.theme.orbit;
     ctx.lineWidth = 1;
     this.doc.planets.forEach((p, i) => {
       if (!this.state.planets[i]?.alive) return;
@@ -269,12 +480,24 @@ export class HarpView {
           ctx.lineTo(x1 + (x2 - x1) * x - nx * a * scale, y1 + (y2 - y1) * x - ny * a * scale);
         }
         ctx.closePath();
-        ctx.fillStyle = withAlpha(pk.color, 0.28 * Math.min(1, level * 1.3));
+        const tint = this.options.festive ? mix(pk.color, '#ffffff', 0.45) : pk.color;
+        ctx.fillStyle = withAlpha(tint, (this.options.festive ? 0.32 : 0.28) * Math.min(1, level * 1.3));
         ctx.fill();
       }
-      ctx.strokeStyle = withAlpha(pk.color, Math.min(1, 0.35 + level));
+      const line = this.options.festive ? mix(pk.color, '#ffffff', 0.5) : pk.color;
+      ctx.strokeStyle = withAlpha(line, Math.min(1, 0.35 + level));
       ctx.lineWidth = this._stringWidth(s) + 0.6 * level;
       ctx.beginPath(); ctx.moveTo(x1, y1); ctx.lineTo(x2, y2); ctx.stroke();
+      if (this.options.festive) {
+        const idx = this.doc.strings.indexOf(s);
+        const glow = Math.min(1, level * 1.5);
+        const rad = 7 + 7 * glow;
+        ctx.globalCompositeOperation = 'lighter';
+        ctx.globalAlpha = glow;
+        for (const [x, y, c] of this._bulbs(s, idx, x1, y1, x2, y2)) ctx.drawImage(this._glowSprite(c), x - rad, y - rad, 2 * rad, 2 * rad);
+        ctx.globalAlpha = 1;
+        ctx.globalCompositeOperation = 'source-over';
+      }
     }
     this.plucks = keep;
   }
@@ -302,11 +525,27 @@ export class HarpView {
       }
       const R = Math.max(3.5, p.radius * this.view.k);
       const X = this.sx(st.x), Y = this.sy(st.y);
+      if (this.options.festive) { this._bauble(ctx, X, Y, Math.max(6, R), col); return; }
       ctx.fillStyle = col;
       ctx.strokeStyle = '#fff';
       ctx.lineWidth = 1.25;
       ctx.beginPath(); ctx.arc(X, Y, R, 0, TAU); ctx.fill(); ctx.stroke();
     });
+  }
+
+  // A glass bauble in the planet's part colour, hanging from a gold cap.
+  _bauble(ctx, X, Y, r, col) {
+    ctx.fillStyle = FESTIVE.gold;
+    ctx.fillRect(X - r * 0.34, Y - r * 1.2, r * 0.68, r * 0.34);
+    ctx.strokeStyle = FESTIVE.gold;
+    ctx.lineWidth = Math.max(0.8, r * 0.14);
+    ctx.beginPath(); ctx.arc(X, Y - r * 1.36, r * 0.2, 0, TAU); ctx.stroke();
+    const g = ctx.createRadialGradient(X - r * 0.38, Y - r * 0.42, r * 0.05, X, Y, r);
+    g.addColorStop(0, '#ffffff');
+    g.addColorStop(0.28, mix(col, '#ffffff', 0.35));
+    g.addColorStop(1, mix(col, '#000000', 0.35));
+    ctx.fillStyle = g;
+    ctx.beginPath(); ctx.arc(X, Y, r, 0, TAU); ctx.fill();
   }
 
   _find(sel) {
@@ -324,24 +563,27 @@ export class HarpView {
   }
 
   _outline(ctx, type, obj, selected) {
+    const ink = this.theme.ink;
     if (type === 'string') {
       const x1 = this.sx(obj.x1), y1 = this.sy(obj.y1), x2 = this.sx(obj.x2), y2 = this.sy(obj.y2);
-      ctx.strokeStyle = selected ? INK : withAlpha(INK, 0.45);
+      ctx.strokeStyle = selected ? ink : withAlpha(ink, 0.45);
       ctx.lineWidth = this._stringWidth(obj) + (selected ? 2.2 : 1.4);
       ctx.beginPath(); ctx.moveTo(x1, y1); ctx.lineTo(x2, y2); ctx.stroke();
-      ctx.strokeStyle = stringColor(obj.note) === INK ? '#fff' : stringColor(obj.note);
+      const w = this._wire(obj.note);
+      ctx.strokeStyle = w === this.theme.wire ? (this.options.festive ? FESTIVE.skyTop : '#fff') : w;
       ctx.lineWidth = Math.max(0.8, this._stringWidth(obj) - 0.4);
       ctx.beginPath(); ctx.moveTo(x1, y1); ctx.lineTo(x2, y2); ctx.stroke();
       if (selected) for (const [x, y] of [[x1, y1], [x2, y2]]) this._handle(ctx, x, y);
     } else {
       if (this.doc.dynamics.mode === 'kepler') {
-        ctx.strokeStyle = selected ? INK : withAlpha(INK, 0.4);
+        ctx.setLineDash([]);
+        ctx.strokeStyle = selected ? ink : withAlpha(ink, 0.4);
         ctx.lineWidth = selected ? 1.6 : 1.2;
         this._orbitPath(ctx, obj, 0, 0);
         ctx.stroke();
         if (selected) {
           const ph = this._periHandle(obj);
-          ctx.strokeStyle = withAlpha(INK, 0.35);
+          ctx.strokeStyle = withAlpha(ink, 0.35);
           ctx.setLineDash([2, 3]);
           ctx.beginPath(); ctx.moveTo(this.sx(0), this.sy(0)); ctx.lineTo(this.sx(ph[0]), this.sy(ph[1])); ctx.stroke();
           ctx.setLineDash([]);
@@ -351,8 +593,8 @@ export class HarpView {
       const i = this.doc.planets.indexOf(obj);
       const st = this.state.planets[i];
       if (st && st.alive) {
-        const R = Math.max(3.5, obj.radius * this.view.k) + 4;
-        ctx.strokeStyle = selected ? INK : withAlpha(INK, 0.5);
+        const R = Math.max(this.options.festive ? 6 : 3.5, obj.radius * this.view.k) + 4;
+        ctx.strokeStyle = selected ? ink : withAlpha(ink, 0.5);
         ctx.lineWidth = 1.5;
         ctx.beginPath(); ctx.arc(this.sx(st.x), this.sy(st.y), R, 0, TAU); ctx.stroke();
       }
@@ -377,7 +619,7 @@ export class HarpView {
     if (!dr) return;
     if (dr.kind === 'new-string') {
       const s = dr.preview;
-      ctx.strokeStyle = s ? stringColor(s.note) : MUTED;
+      ctx.strokeStyle = s ? this._wire(s.note) : this.theme.label;
       ctx.lineWidth = s ? this._stringWidth(s) : 1;
       ctx.setLineDash(s ? [] : [4, 4]);
       ctx.beginPath(); ctx.moveTo(dr.x0, dr.y0); ctx.lineTo(dr.x, dr.y); ctx.stroke();
@@ -387,12 +629,12 @@ export class HarpView {
       ctx.fillStyle = withAlpha(partColor(dr.part || 0), 0.85);
       ctx.beginPath(); ctx.arc(dr.x0, dr.y0, 5, 0, TAU); ctx.fill();
       if (dr.orbit) {
-        ctx.strokeStyle = withAlpha(INK, 0.6);
+        ctx.strokeStyle = withAlpha(this.theme.ink, 0.6);
         ctx.setLineDash([4, 4]);
         this._orbitPath(ctx, dr.orbit, 0, 0); ctx.stroke();
         ctx.setLineDash([]);
         if (dr.moved) {
-          ctx.strokeStyle = INK; ctx.lineWidth = 1.2;
+          ctx.strokeStyle = this.theme.ink; ctx.lineWidth = 1.2;
           ctx.beginPath(); ctx.moveTo(dr.x0, dr.y0); ctx.lineTo(dr.x, dr.y); ctx.stroke();
         }
         this._tag(ctx, dr.x, dr.y, this.app.describePeriod(dr.orbit));

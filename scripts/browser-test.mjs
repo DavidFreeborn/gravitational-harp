@@ -45,10 +45,13 @@ const H = (pg, fn, arg) => pg.evaluate(fn, arg);
 
 // ------------------------------------------------------------------ checks
 const pg = await page();
+// From 1 December to Twelfth Night the page opens on Jingle Bells, decorated.
+const season = ((d) => d.getMonth() === 11 || (d.getMonth() === 0 && d.getDate() <= 6))(new Date());
 
 await check('loads the default piece without errors', async () => {
-  const n = await H(pg, () => ({ p: harp.doc.planets.length, s: harp.doc.strings.length, title: harp.doc.score.title }));
-  assert(n.p === 4 && n.s === 39, JSON.stringify(n));
+  const n = await H(pg, () => ({ p: harp.doc.planets.length, s: harp.doc.strings.length, title: harp.doc.score.title, festive: harp.harpView.options.festive }));
+  if (season) assert(n.title === 'Jingle Bells' && n.p === 8 && n.s === 115 && n.festive, JSON.stringify(n));
+  else assert(n.title === 'Canon in D' && n.p === 4 && n.s === 39 && !n.festive, JSON.stringify(n));
   assert(!pg.errors.length, pg.errors.join('; '));
 });
 
@@ -66,9 +69,9 @@ await check('plays: audio runs, plucks are scheduled and drawn', async () => {
 await check('tempo control rescales time and reports the star mass', async () => {
   const before = await H(pg, () => harp.transport.rate);
   await pg.$eval('#tempo', (el) => { el.value = 0.5; el.dispatchEvent(new Event('input')); });
-  const st = await H(pg, () => ({ rate: harp.transport.rate, out: document.getElementById('tempo-out').textContent }));
+  const st = await H(pg, () => ({ rate: harp.transport.rate, out: document.getElementById('tempo-out').textContent, bpm: harp.doc.score.bpm }));
   assert(Math.abs(st.rate - Math.SQRT2) < 1e-9 && before === 1, JSON.stringify(st));
-  assert(st.out === '93 bpm', st.out);
+  assert(st.out === `${Math.round(st.bpm * Math.SQRT2)} bpm`, st.out);
   await pg.$eval('#tempo', (el) => { el.value = 0; el.dispatchEvent(new Event('input')); });
 });
 
@@ -82,9 +85,41 @@ await check('pause and restart', async () => {
   assert(await H(pg, () => harp.transport.clock()) === 0);
 });
 
+await check('Christmas decorations: toggle, remembered, snow falls only while playing', async () => {
+  const pixel = () => H(pg, () => { const c = document.getElementById('harp-canvas'); return [...c.getContext('2d').getImageData(2, 2, 1, 1).data]; });
+  const box = '#opt-festive';
+  const wasOpen = await pg.$eval('#settings', (d) => d.open);
+  const wasOn = await pg.isChecked(box);
+  await pg.$eval('#settings', (d) => { d.open = true; });
+  try {
+    await pg.uncheck(box);
+    await pg.waitForTimeout(100);
+    const plain = await pixel();
+    assert(plain[3] === 0, 'plain view paints no background ' + plain);
+    assert(await H(pg, () => localStorage.getItem('gravitational-harp:decorations')) === '0');
+    await pg.check(box);
+    await pg.waitForTimeout(100);
+    const sky = await pixel();
+    assert(sky[3] === 255 && sky[2] < 90 && sky[0] < 40, 'night sky ' + sky);
+    assert(await H(pg, () => localStorage.getItem('gravitational-harp:decorations')) === '1');
+    const t0 = await H(pg, () => harp.harpView.snowT);
+    await pg.click('#play');
+    await pg.waitForTimeout(800);
+    await pg.click('#play');
+    const t1 = await H(pg, () => harp.harpView.snowT);
+    await pg.waitForTimeout(400);
+    const t2 = await H(pg, () => harp.harpView.snowT);
+    assert(t1 - t0 > 0.5 && t1 - t0 < 1.2 && t2 === t1, `snow ${t0} ${t1} ${t2}`);
+  } finally {
+    if (wasOn !== await pg.isChecked(box)) await pg.click(box);
+    await pg.$eval('#settings', (d, o) => { d.open = o; }, wasOpen);
+  }
+  assert(!pg.errors.length, pg.errors.join('; '));
+});
+
 await check('every preset loads, plays and passes its own verification', async () => {
   const ids = await pg.$$eval('#library option', (os) => os.map((o) => o.value).filter(Boolean));
-  assert(ids.length === 11, 'presets ' + ids.length);
+  assert(ids.length === 17, 'presets ' + ids.length);
   for (const id of ids) {
     await pg.selectOption('#library', id);
     await pg.waitForTimeout(150);
@@ -359,6 +394,22 @@ for (const [w, h, name] of [[1440, 900, 'desktop'], [1024, 768, 'tablet'], [390,
     await p.context().close();
   });
 }
+
+await check('reduced motion: decorations stay still while the music plays', async () => {
+  const ctx = await browser.newContext({ viewport: { width: 1024, height: 768 }, reducedMotion: 'reduce' });
+  const p = await ctx.newPage();
+  const errors = [];
+  p.on('pageerror', (e) => errors.push(String(e)));
+  await p.goto(BASE + '#piece=jingle-bells');
+  await p.waitForFunction(() => window.harp && window.harp.doc);
+  await p.evaluate(() => harp.harpView.setFestive(true));
+  await p.click('#play');
+  await p.waitForTimeout(700);
+  const st = await p.evaluate(() => ({ snow: harp.harpView.snowT, playing: harp.transport.playing, rm: harp.harpView.options.reducedMotion }));
+  assert(st.rm && st.playing && st.snow === 0, JSON.stringify(st));
+  assert(!errors.length, errors.join('; '));
+  await ctx.close();
+});
 
 await browser.close();
 server.close();

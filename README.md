@@ -16,7 +16,9 @@ The page's *Model and methodology* section explains the physics, mathematics and
 
 ## Pieces
 
-Pachelbel's Canon in D, Frère Jacques, Bach's Prelude in C (BWV 846), Für Elise, Satie's Gymnopédie No. 1, Greensleeves, Petzold's Minuet in G and Twinkle, Twinkle, Little Star, all public domain; plus three physical demonstrations: the inner planets with their real orbital elements, a gravitational-wave inspiral, and a Laplace resonance under mutual gravity.
+Pachelbel's Canon in D, Frère Jacques, Bach's Prelude in C (BWV 846), Für Elise, Satie's Gymnopédie No. 1, Greensleeves, Petzold's Minuet in G and Twinkle, Twinkle, Little Star; six Christmas pieces: Jingle Bells, Deck the Halls, We Wish You a Merry Christmas, Ding Dong! Merrily on High, Leontovych's Shchedryk (Carol of the Bells) in its four voices, and Joy to the World; all public domain. Plus three physical demonstrations: the inner planets with their real orbital elements, a gravitational-wave inspiral, and a Laplace resonance under mutual gravity.
+
+From 1 December to Twelfth Night the instrument is decorated: a winter sky with snow, a Christmas star, baubles for planets and fairy lights on the strings that flare when plucked. Turn them off under *Physics and sound › Display*.
 
 ## Development
 
