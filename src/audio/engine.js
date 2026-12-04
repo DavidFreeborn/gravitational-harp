@@ -3,7 +3,7 @@
 // limiter). The same graph renders offline for WAV export.
 
 import { renderPluck } from './synth.js';
-import { pluckModes, stringProps, DEFAULT_MOBILITY } from '../physics/strings.js';
+import { pluckModes, stringProps, DEFAULT_MOBILITY, contactWidth, stringLength } from '../physics/strings.js';
 
 const WORKER_SRC = `const renderPluck = ${renderPluck.toString()};
 self.onmessage = (e) => {
@@ -13,8 +13,10 @@ self.onmessage = (e) => {
 };`;
 
 export const PREROLL = 0.004; // s of plectrum loading before release
+// Soundboard radiation (see synth.js and couplingFrequency below).
+export const RADIATION_RATIO = 5, RADIATION_MIN = 250, RADIATION_MAX = 2000;
 const REF_DEPTH = 2e-3;
-const HEADROOM = 0.22;
+const HEADROOM = 0.25;
 
 // Key that identifies a distinct pluck sound for caching.
 export function pluckKey(s, beta, width, mobility) {
@@ -22,9 +24,26 @@ export function pluckKey(s, beta, width, mobility) {
   return `${s.material}|${s.d.toPrecision(7)}|${s.T.toPrecision(7)}|${(s.w || 1).toPrecision(5)}|${Math.hypot(s.x2 - s.x1, s.y2 - s.y1).toPrecision(7)}|${b}|${width.toPrecision(3)}|${mobility.toPrecision(3)}`;
 }
 
+// Soundboard coupling frequency for a string of fundamental f0. A harp soundboard
+// is graded along its length (broad and thin under the bass, narrow under the
+// treble), so the frequency at which it turns from stiffness- to mass-controlled
+// radiation follows the strings it carries: f_c = RADIATION_RATIO f0, kept within
+// the range of real boards.
+export function couplingFrequency(f0) {
+  return Math.max(RADIATION_MIN, Math.min(RADIATION_MAX, RADIATION_RATIO * f0));
+}
+
 export function modesFor(s, beta, width, mobility, fs) {
-  const m = pluckModes(s, { beta: Math.round(beta * 192) / 192, width, mobility, maxFreq: Math.min(17000, 0.45 * fs) });
-  return { freq: m.freq, amp: m.amp, decay: m.decay };
+  const fMax = Math.min(17000, 0.45 * fs);
+  const m = pluckModes(s, { beta: Math.round(beta * 192) / 192, width, mobility, maxFreq: fMax });
+  // band-limit smoothly: a raised-cosine taper over the top fifth of the band
+  // avoids Gibbs ringing from truncating the mode series abruptly
+  const amp = Float64Array.from(m.amp);
+  for (let i = 0; i < amp.length; i++) {
+    const q = (m.freq[i] / fMax - 0.8) / 0.2;
+    if (q > 0) amp[i] *= 0.5 * (1 + Math.cos(Math.PI * Math.min(1, q)));
+  }
+  return { freq: m.freq, amp, decay: m.decay, fc: m.freq.length ? couplingFrequency(m.freq[0]) : RADIATION_MIN };
 }
 
 // Synthetic stereo room impulse response: pre-delay, sparse early reflections,
@@ -66,8 +85,8 @@ export function buildChain(ctx, settings) {
   const send = ctx.createGain();
   const hp = ctx.createBiquadFilter(); hp.type = 'highpass'; hp.frequency.value = 32; hp.Q.value = 0.707;
   const body = ctx.createBiquadFilter(); body.type = 'peaking'; body.frequency.value = 240; body.Q.value = 0.9; body.gain.value = 1.5;
-  const air = ctx.createBiquadFilter(); air.type = 'highshelf'; air.frequency.value = 6500; air.gain.value = -3;
-  const board = ctx.createBiquadFilter(); board.type = 'lowpass'; board.frequency.value = 9000; board.Q.value = 0.5;
+  const air = ctx.createBiquadFilter(); air.type = 'highshelf'; air.frequency.value = 7000; air.gain.value = -1.5;
+  const board = ctx.createBiquadFilter(); board.type = 'lowpass'; board.frequency.value = 15000; board.Q.value = 0.6;
   const conv = ctx.createConvolver();
   conv.normalize = false;
   conv.buffer = makeImpulseResponse(ctx);
@@ -266,8 +285,9 @@ export class AudioEngine {
   }
 
   // Short audition of a string (e.g. when it is created or selected).
-  audition(string, beta = 0.35, width = 0.01) {
+  audition(string, beta = 0.35, width = null) {
     if (!this.ctx) return;
+    if (width === null) width = contactWidth(0.025, REF_DEPTH, beta, stringLength(string));
     this.pluck({ when: this.ctx.currentTime + 0.02, string, voiceKey: 'audition:' + string.id, beta, width, level: 0.9 });
   }
 }

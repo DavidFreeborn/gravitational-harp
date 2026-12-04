@@ -51,3 +51,11 @@ export function mix(a, b, t) {
 export function christmasSeason(d = new Date()) {
   return d.getMonth() === 11 || (d.getMonth() === 0 && d.getDate() <= 6);
 }
+
+// Opaque mix of a colour with white (amount a of the colour): a tint that cannot
+// blend with what lies beneath it.
+export function tint(hex, a) {
+  const n = parseInt(hex.slice(1), 16);
+  const m = (c) => Math.round(255 - a * (255 - c));
+  return `rgb(${m((n >> 16) & 255)},${m((n >> 8) & 255)},${m(n & 255)})`;
+}

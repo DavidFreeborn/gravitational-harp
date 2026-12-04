@@ -6,16 +6,32 @@
 // theta = 2 pi f / fs, which reproduces A r^k cos(k theta) to rounding error.
 // Before release the plectrum loads the anchor smoothly (raised-cosine ramp to
 // the release force), so the waveform is continuous and free of clicks.
+//
+// Radiation. The modal sum is the force F(t) on the anchor. What reaches the
+// listener is the pressure radiated by the soundboard that the anchor drives.
+// Below its coupling frequency f_c the board radiates as a compact monopole,
+// p = rho0 dQ/dt / (4 pi r), with volume velocity Q proportional to F, so the
+// pressure is proportional to dF/dt; above f_c the board is mass-controlled and
+// the response flattens. Both regimes are the first-order system
+//     H(s) = (s / w_c) / (1 + s / w_c),   w_c = 2 pi f_c,
+// applied here in the time domain (bilinear transform, frequency-prewarped).
+// A static load radiates nothing; the release radiates a band-limited transient.
+// Each pluck is normalised by its radiated energy, sum_n (|H(f_n)| A_n)^2.
 export function renderPluck(modes, fs, opts) {
   const preroll = (opts && opts.preroll) || 0.004;
   const floorDb = (opts && opts.floorDb) || -80;
   const maxDuration = (opts && opts.maxDuration) || 14;
   const gain = (opts && opts.gain) || 1;
+  const fc = modes.fc || (opts && opts.radiationHz) || 0;
   const freq = modes.freq, amp = modes.amp, decay = modes.decay;
   const M = freq.length;
   // energy normalisation: mean-square of the release transient = 1/2
   let e = 0, F0 = 0;
-  for (let i = 0; i < M; i++) { e += amp[i] * amp[i]; F0 += amp[i]; }
+  for (let i = 0; i < M; i++) {
+    const q = fc > 0 ? freq[i] / fc : 0;
+    const h2 = fc > 0 ? (q * q) / (1 + q * q) : 1; // |H(f)|^2
+    e += amp[i] * amp[i] * h2; F0 += amp[i];
+  }
   const norm = e > 0 ? gain / Math.sqrt(e) : 0;
   let total = 0;
   for (let i = 0; i < M; i++) total += Math.abs(amp[i]);
@@ -50,6 +66,13 @@ export function renderPluck(modes, fs, opts) {
   }
   const F0n = F0 * norm;
   for (let k = 0; k < pre; k++) acc[k] = F0n * 0.5 * (1 - Math.cos((Math.PI * k) / pre));
+  if (fc > 0) {
+    // one-pole high-pass, bilinear with prewarping: y = b (x - x1) + a y1
+    const t = Math.tan((Math.PI * Math.min(fc, 0.45 * fs)) / fs);
+    const a = (1 - t) / (1 + t), b = (1 + a) / 2;
+    let x1 = 0, y1 = 0;
+    for (let k = 0; k < N; k++) { const x = acc[k]; const y = b * (x - x1) + a * y1; x1 = x; y1 = y; acc[k] = y; }
+  }
   // short fade at the very end
   const fade = Math.min(Math.round(0.02 * fs), maxLen);
   for (let k = 0; k < fade; k++) acc[N - 1 - k] *= k / fade;

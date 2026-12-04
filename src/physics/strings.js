@@ -130,6 +130,17 @@ export function preferredLength(f) {
   return Math.min(0.45 * Math.pow(261.63 / f, 0.62), 0.92 * maxLengthForFrequency(f));
 }
 
+// Width of contact between a round plucker (a planet of radius R) and the string.
+// Displaced by depth h at fraction beta of its length l, the string turns through
+// the corner angle  dtheta = h / (beta (1 - beta) l)  (small slopes) and wraps the
+// sphere over the arc  w = R dtheta.  Along that arc the curvature is constant
+// (1/R), so the corner is a box-car in curvature: exactly the sinc factor in
+// pluckModes. The arc cannot exceed half the circumference.
+export function contactWidth(R, depth, beta, l) {
+  beta = Math.min(0.97, Math.max(0.03, beta));
+  return Math.min(Math.PI * R, (R * depth) / (beta * (1 - beta) * l));
+}
+
 // Air-drag force coefficient per unit length per unit velocity (N s / m^2).
 function airR(dOuter, f) {
   return 2 * Math.PI * AIR.eta + 2 * Math.PI * dOuter * Math.sqrt(Math.PI * AIR.eta * AIR.rho * f);

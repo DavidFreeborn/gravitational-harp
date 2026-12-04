@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { designString, stringProps, pluckModes, maxLengthForFrequency, MATERIALS, preferredLength } from '../src/physics/strings.js';
+import { designString, stringProps, pluckModes, maxLengthForFrequency, MATERIALS, preferredLength, contactWidth } from '../src/physics/strings.js';
 import { renderPluck } from '../src/audio/synth.js';
 import { frequency, equalFrequency, noteName, keyFifths, parseNoteName, centsDifference } from '../src/music/pitch.js';
 
@@ -106,4 +106,46 @@ test('rendered pluck has the right pitch and decay, and starts without a click',
   const A0 = dft(buf.subarray(fs * 1, fs * 1 + w), fs, modes.freq[0]);
   const A1 = dft(buf.subarray(fs * 2, fs * 2 + w), fs, modes.freq[0]);
   close(Math.log(A0 / A1), modes.decay[0], 0.03 * modes.decay[0] + 0.02);
+});
+
+test('a round planet touches the string over the arc that turns it through the corner angle', () => {
+  // w = R h / (beta (1 - beta) l): linear in R and h, inverse in l
+  const w = contactWidth(0.025, 2e-3, 0.5, 0.4);
+  close(w, (0.025 * 2e-3) / (0.25 * 0.4), 1e-15);
+  close(contactWidth(0.05, 2e-3, 0.5, 0.4), 2 * w, 1e-15);
+  close(contactWidth(0.025, 2e-3, 0.5, 0.8), w / 2, 1e-15);
+  // never more than half the circumference
+  assert.equal(contactWidth(0.01, 1, 0.5, 0.1), Math.PI * 0.01);
+  // realistic plucks are around a millimetre, far narrower than the planet
+  assert.ok(w > 2e-4 && w < 3e-3);
+});
+
+test('soundboard radiation: a static load radiates nothing and |H(f_c)| = 1/sqrt 2', () => {
+  const fs = 48000, fc = 1000;
+  // a single undamped mode at f: steady amplitude is |H(f)| times the force amplitude
+  const gainAt = (f) => {
+    const modes = { freq: Float64Array.of(f), amp: Float64Array.of(1), decay: Float64Array.of(1e-9), fc };
+    const y = renderPluck(modes, fs, { preroll: 0.001, maxDuration: 1, floorDb: -200 });
+    let pk = 0;
+    for (let i = fs * 0.5; i < fs * 0.9; i++) pk = Math.max(pk, Math.abs(y[i]));
+    return pk;
+  };
+  const g0 = gainAt(fc), gLow = gainAt(fc / 10), gHigh = gainAt(fc * 10);
+  // normalisation divides by |H(f)|, so the raw ratio of gains reveals H relative to itself: all unity
+  close(g0, gLow, 0.02 * g0); close(g0, gHigh, 0.02 * g0);
+  // two modes: the energy normalisation weights each by |H|^2, so relative amplitudes follow |H|
+  const two = { freq: Float64Array.of(fc / 10, fc), amp: Float64Array.of(1, 1), decay: Float64Array.of(1e-9, 1e-9), fc };
+  const y = renderPluck(two, fs, { preroll: 0.001, maxDuration: 1, floorDb: -200 });
+  const seg = y.slice(fs * 0.4, fs * 0.8);
+  const proj = (f) => { let c = 0, s = 0; for (let i = 0; i < seg.length; i++) { const t = (2 * Math.PI * f * i) / fs; c += seg[i] * Math.cos(t); s += seg[i] * Math.sin(t); } return (2 * Math.hypot(c, s)) / seg.length; };
+  const hLow = 0.1 / Math.hypot(1, 0.1), hC = 1 / Math.SQRT2;
+  close(proj(fc / 10) / proj(fc), hLow / hC, 0.01);
+  // a static load (a mode at 0 Hz) leaves no output once the transient has gone
+  // a static load (a 0 Hz component of the force) radiates nothing: the output has no mean
+  const dc = { freq: Float64Array.of(0, fc), amp: Float64Array.of(5, 1), decay: Float64Array.of(1e-9, 1e-9), fc };
+  const z = renderPluck(dc, fs, { preroll: 0.001, maxDuration: 0.6, floorDb: -200 });
+  let mean = 0, rms = 0;
+  for (let i = fs * 0.2; i < fs * 0.5; i++) { mean += z[i]; rms += z[i] * z[i]; }
+  const n = fs * 0.3;
+  assert.ok(Math.abs(mean / n) < 1e-3 * Math.sqrt(rms / n), 'static load leaks into the output');
 });

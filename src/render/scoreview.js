@@ -3,7 +3,7 @@
 
 import { TPQ, ticksPerBar, beatTicks } from '../music/score.js';
 import { noteName, inScale } from '../music/pitch.js';
-import { partColor, withAlpha, INK, MUTED } from './colors.js';
+import { partColor, withAlpha, tint, INK, MUTED } from './colors.js';
 
 const KEY_W = 50, HEAD_H = 24;
 const LOW = 24, HIGH = 108; // C1 .. C8
@@ -97,20 +97,39 @@ export class ScoreView {
     }
     ctx.strokeStyle = '#8a8a8a';
     ctx.beginPath(); ctx.moveTo(Math.round(x1) + 0.5, this.yOf(pHi)); ctx.lineTo(Math.round(x1) + 0.5, this.yOf(pLo) + this.rowH); ctx.stroke();
-    // notes: inactive parts first
+    // notes. Inactive parts are drawn in an opaque tint, never by transparency, so
+    // that overlapping notes cannot blend into colours that belong to no part.
+    // Where several parts sound the same pitch at once, the row is shared in bands,
+    // one per part (the active part takes the upper half).
     const active = this.app.activePart();
-    const order = sc.parts.map((_, i) => i).sort((a, b) => (a === active) - (b === active));
-    for (const pi of order) {
-      const part = sc.parts[pi];
-      const col = partColor(pi);
+    const byPitch = new Map();
+    sc.parts.forEach((part, pi) => {
       for (const n of part.notes) {
         if (n.p < pLo || n.p > pHi) continue;
+        let a = byPitch.get(n.p); if (!a) byPitch.set(n.p, (a = []));
+        a.push({ pi, n });
+      }
+    });
+    const H = this.rowH - 2;
+    for (const list of byPitch.values()) {
+      for (const it of list) {
+        const { pi, n } = it;
         const x = this.xOf(n.t), w = Math.max(3, n.d * this.pxPerTick - 1), y = this.yOf(n.p);
         if (x > sl + this.w || x + w < sl) continue;
-        const sel = this.selected.has(n);
-        ctx.fillStyle = pi === active ? col : withAlpha(col, 0.35);
-        ctx.fillRect(x + 0.5, y + 1, w, this.rowH - 2);
-        if (sel) { ctx.strokeStyle = INK; ctx.lineWidth = 2; ctx.strokeRect(x + 0.5, y + 1, w, this.rowH - 2); }
+        const parts = new Set([pi]);
+        for (const o of list) if (o.pi !== pi && o.n.t < n.t + n.d && n.t < o.n.t + o.n.d) parts.add(o.pi);
+        let top = 0, h = H;
+        if (parts.size > 1) {
+          const others = [...parts].filter((q) => q !== active).sort((a, b) => a - b);
+          if (parts.has(active)) {
+            if (pi === active) h = H / 2;
+            else { const k = others.indexOf(pi); h = H / 2 / others.length; top = H / 2 + k * h; }
+          } else { const k = others.indexOf(pi); h = H / others.length; top = k * h; }
+        }
+        const col = partColor(pi);
+        ctx.fillStyle = pi === active ? col : tint(col, 0.38);
+        ctx.fillRect(x + 0.5, y + 1 + top, w, h);
+        if (this.selected.has(n)) { ctx.strokeStyle = INK; ctx.lineWidth = 2; ctx.strokeRect(x + 0.5, y + 1, w, H); }
       }
     }
     // playhead

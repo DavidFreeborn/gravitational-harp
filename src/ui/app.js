@@ -2,7 +2,7 @@
 
 import { Dynamics } from '../physics/dynamics.js';
 import { G, TAU, meanMotion } from '../physics/kepler.js';
-import { stringProps, pluckModes, designString, preferredLength, MATERIALS, DEFAULT_MOBILITY } from '../physics/strings.js';
+import { stringProps, pluckModes, designString, preferredLength, MATERIALS, DEFAULT_MOBILITY, contactWidth, stringLength } from '../physics/strings.js';
 import { AudioEngine, renderOffline, encodeWav, PREROLL } from '../audio/engine.js';
 import { Transport } from '../audio/transport.js';
 import { frequency, noteName, keyFifths, KEY_NAMES, equalFrequency, centsDifference } from '../music/pitch.js';
@@ -158,7 +158,12 @@ export class App {
     if (!s || !p) return null;
     const R = this.harpView.extent();
     const x = s.x1 + ev.s * (s.x2 - s.x1);
-    return { kind: 'harp', string: s, planet: p, voiceKey: s.id, beta: ev.s, width: p.radius, depth: p.depth, level: 1, pan: Math.max(-0.8, Math.min(0.8, (0.85 * x) / R)) };
+    return { kind: 'harp', string: s, planet: p, voiceKey: s.id, beta: ev.s, width: this._width(s, p, ev.s), depth: p.depth, level: 1, pan: Math.max(-0.8, Math.min(0.8, (0.85 * x) / R)) };
+  }
+
+  // Contact width of a planet on a string (see contactWidth in strings.js).
+  _width(s, p, beta) {
+    return contactWidth(p.radius, p.depth || 2e-3, beta, stringLength(s));
   }
 
   _virtualString(p) {
@@ -176,7 +181,8 @@ export class App {
   _resolveScore(ev) {
     const sc = this._doc.score;
     const part = sc.parts[ev.part];
-    return { kind: 'score', string: this._virtualString(ev.note), voiceKey: 'v' + ev.note, beta: 0.32, width: 0.015, depth: 2e-3 * (part?.level ?? 1), level: 1, pan: Math.max(-0.6, Math.min(0.6, (ev.note - 66) / 36)) };
+    const vs = this._virtualString(ev.note), depth = 2e-3 * (part?.level ?? 1);
+    return { kind: 'score', string: vs, voiceKey: 'v' + ev.note, beta: 0.32, width: contactWidth(0.025, depth, 0.32, stringLength(vs)), depth, level: 1, pan: Math.max(-0.6, Math.min(0.6, (ev.note - 66) / 36)) };
   }
 
   // Render the sounds a Kepler harp will need, in the background.
@@ -187,10 +193,10 @@ export class App {
       const p = this._doc.planets[pi];
       for (const c of tb.list) {
         const s = this._doc.strings[c.k];
-        const key = s.id + '|' + Math.round(c.s * 192) + '|' + p.radius;
+        const key = s.id + '|' + Math.round(c.s * 192) + '|' + p.radius + '|' + p.depth;
         if (seen.has(key)) continue;
         seen.add(key);
-        this.engine.prepare(s, c.s, p.radius);
+        this.engine.prepare(s, c.s, this._width(s, p, c.s));
       }
     });
   }
