@@ -14,6 +14,10 @@ The page is a single static site in `dist/`, published with GitHub Pages. It nee
 
 The page's *Model and methodology* section explains the physics, mathematics and every simplification.
 
+## Standalone edition
+
+[Gravitational-Harp-Complete.html](dist/Gravitational-Harp-Complete.html) is a self-contained snapshot. Download the raw HTML and open it in a browser. The Pieces menu includes My Love and Seasons in the Sun (Westlife), Consider Yourself (Oliver!), and 星月神话 (金莎). Add MIDI to Pieces stores further imports in the current browser. The standard build does not regenerate this snapshot.
+
 ## Pieces
 
 Pachelbel's Canon in D, Frère Jacques, Bach's Prelude in C (BWV 846), Für Elise, Satie's Gymnopédie No. 1, Greensleeves, Petzold's Minuet in G and Twinkle, Twinkle, Little Star; six Christmas pieces: Jingle Bells, Deck the Halls, We Wish You a Merry Christmas, Ding Dong! Merrily on High, Leontovych's Shchedryk (Carol of the Bells) in its four voices, and Joy to the World; all public domain. Plus three physical demonstrations: the inner planets with their real orbital elements, a gravitational-wave inspiral, and a Laplace resonance under mutual gravity.
@@ -35,4 +39,4 @@ Source lives in `src/`: `physics/` (Kepler orbits, migration, N-body, string phy
 
 ## Licence
 
-Code: MIT. EB Garamond: SIL Open Font Licence 1.1. KaTeX: MIT. The musical works are in the public domain; bass lines marked “arr.” were written for this instrument.
+Code: MIT. EB Garamond: SIL Open Font Licence 1.1. KaTeX: MIT. The original collection uses public-domain works. The four additional songs and their arrangements in the standalone edition are excluded from the MIT licence. No redistribution rights for those works are implied. Bass lines marked “arr.” were written for this instrument.
